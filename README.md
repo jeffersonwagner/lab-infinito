@@ -35,7 +35,7 @@ Variáveis de ambiente:
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql://usuario:senha@host:porta/banco` | Conexão com o Postgres. Sem valor padrão; valores reais nunca ficam no repositório. Em produção (Neon), usar a connection string “pooled”. |
 | `NEXT_PUBLIC_APP_URL` | `https://dominio` (opcional) | URL base pública usada na montagem dos links de sala; se ausente, deriva da requisição. |
-| `CLEANUP_SECRET` | string aleatória (obrigatória em produção) | Protege `GET/POST /api/cron/cleanup` (`Authorization: Bearer …`). Sem essa variável a rotina fica desabilitada (503) e nada é removido. |
+| `CLEANUP_SECRET` **ou** `CRON_SECRET` | string aleatória (obrigatória em produção) | Protege `GET/POST /api/cron/cleanup` (`Authorization: Bearer …`). A Vercel Cron envia automaticamente `Authorization: Bearer ${CRON_SECRET}`; defina **uma** das duas (recomendado: `CRON_SECRET` na Vercel; `CLEANUP_SECRET` funciona igual, para uso manual/local). Sem nenhuma → 503; valor errado → 403; a limpeza nunca executa aberta. |
 
 ## Comandos
 
@@ -61,7 +61,10 @@ funcional e de segurança, roteiro para a demo) está em
 REVELADO`, expiração em 14 dias), `groups` (1–4 por sala, status
 `PENDENTE/PARTICIPANTE/AUSENTE`), `hypotheses` (uma por grupo, opção enumerada,
 justificativa ≤ 200 caracteres), `measurements` (comprimento 50/100, repetição 1–3,
-segundos entre 2 e 120, único por grupo/comprimento/repetição), `submissions` (uma
+segundos entre 2 e 120 com **no máximo 3 casas decimais** — mesma precisão do
+`NUMERIC(6,3)`; entradas com mais casas são rejeitadas em vez de arredondadas,
+para preservar a comparação idempotente; único por grupo/comprimento/repetição),
+`submissions` (uma
 por grupo), `credentials` e `sessions` (apenas hash de token; papel coerente com a
 presença/ausência de `group_id`; `group_id` pertence à mesma `room_id`, garantido por
 chave estrangeira composta).

@@ -39,7 +39,9 @@ function celulaComprimento(
     return "—";
   }
   const s = stats.lengths[indice];
-  return `tempos ${s.times.map((t) => fmt(t, 1).replace(/,0$/, "")).join(" · ")} s · média ${fmt(s.media)} s · período ${fmt(s.periodo)} s · amplitude ${fmt(s.amplitude)} s`;
+  // PRD 6: tempos, média, período e amplitude exibidos com 2 casas; os
+  // cálculos continuam usando os valores integrais do servidor.
+  return `tempos ${s.times.map((t) => fmt(t, 2)).join(" · ")} s · média ${fmt(s.media)} s · período ${fmt(s.periodo)} s · amplitude ${fmt(s.amplitude)} s`;
 }
 
 export default function ResultadosRevelados({

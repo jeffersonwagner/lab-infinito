@@ -273,6 +273,7 @@ describe("POST /api/measurements/submit", () => {
     ["abaixo do mínimo", { 50: { 1: "1,9", 2: "14,2", 3: "14,3" }, 100: { 1: "20,0", 2: "20,1", 3: "20,2" } }],
     ["acima do máximo", { 50: { 1: "120,1", 2: "14,2", 3: "14,3" }, 100: { 1: "20,0", 2: "20,1", 3: "20,2" } }],
     ["milhar", { 50: { 1: "1.000", 2: "14,2", 3: "14,3" }, 100: { 1: "20,0", 2: "20,1", 3: "20,2" } }],
+    ["mais de 3 casas decimais", { 50: { 1: "14,1004", 2: "14,2", 3: "14,3" }, 100: { 1: "20,0", 2: "20,1", 3: "20,2" } }],
   ])("payload inválido (%s): 422 e nada gravado", async (_nome, tempos) => {
     const sala = await salaEmMedicoes(1);
     const res = await measurementsRoute.POST(corpoMedicoes(sala, { tempos: tempos as Record<string, Record<string, string>> }));
@@ -321,6 +322,36 @@ describe("POST /api/measurements/submit", () => {
       corpoMedicoes(sala, { cookie: "" }),
     );
     expect(semSessao.status).toBe(401);
+  });
+
+  it("retry equivalente com vírgula/ponto após persistência: idempotente", async () => {
+    const sala = await salaEmMedicoes(1);
+    await measurementsRoute.POST(corpoMedicoes(sala)); // envio com vírgula
+    const retryPonto = await measurementsRoute.POST(
+      corpoMedicoes(sala, {
+        tempos: { 50: { 1: "14.10", 2: "14.2", 3: "14.300" }, 100: { 1: "20.0", 2: "20,1", 3: "20,2" } },
+      }),
+    );
+    expect(retryPonto.status).toBe(200);
+    expect((await retryPonto.json()).repeated).toBe(true);
+    const grupo = (await estadoBanco(`SELECT id FROM groups WHERE room_id = $1`, [sala.roomId]))[0];
+    expect(await medicoesDoGrupo(grupo.id as string)).toHaveLength(6);
+  });
+
+  it("payload com campo extra (comprimento inesperado): 422 e nada gravado", async () => {
+    const sala = await salaEmMedicoes(1);
+    const res = await measurementsRoute.POST(
+      corpoMedicoes(sala, {
+        tempos: {
+          50: { 1: "14,1", 2: "14,2", 3: "14,3" },
+          100: { 1: "20,0", 2: "20,1", 3: "20,2" },
+          75: { 1: "10,0", 2: "10,1", 3: "10,2" },
+        } as Record<string, Record<string, string>>,
+      }),
+    );
+    expect(res.status).toBe(422);
+    const grupo = (await estadoBanco(`SELECT id FROM groups WHERE room_id = $1`, [sala.roomId]))[0];
+    expect(await medicoesDoGrupo(grupo.id as string)).toHaveLength(0);
   });
 
   it("retry igual após a fase avançar: idempotente; nunca grava conjunto novo", async () => {
@@ -473,5 +504,49 @@ describe("Concorrência medição × revelação", () => {
     // Sempre consistente: grupo 1 participante com 6 medições.
     const grupo1 = (await estadoBanco(`SELECT id FROM groups WHERE room_id = $1 AND numero = 1`, [sala.roomId]))[0];
     expect(await medicoesDoGrupo(grupo1.id as string)).toHaveLength(6);
+  });
+
+  it("dois envios idênticos em paralelo do mesmo grupo: serializados, um OK e um idempotente, exatamente 6 linhas", async () => {
+    const sala = await salaEmMedicoes(1);
+    const [a, b] = await Promise.all([
+      measurementsRoute.POST(corpoMedicoes(sala)),
+      measurementsRoute.POST(corpoMedicoes(sala)),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    const repeatedA = (await a.json()).repeated;
+    const repeatedB = (await b.json()).repeated;
+    // Exatamente um gravou (repeated=false) e o outro reconheceu o conjunto
+    // igual (repeated=true); nunca 12 linhas nem duplicação.
+    expect([repeatedA, repeatedB].filter(Boolean)).toHaveLength(1);
+    const grupo = (await estadoBanco(`SELECT id FROM groups WHERE room_id = $1`, [sala.roomId]))[0];
+    expect(await medicoesDoGrupo(grupo.id as string)).toHaveLength(6);
+  });
+
+  it("dois envios diferentes em paralelo do mesmo grupo: um vence, o outro 409, sem substituição nem dados parciais", async () => {
+    const sala = await salaEmMedicoes(1);
+    const [a, b] = await Promise.all([
+      measurementsRoute.POST(corpoMedicoes(sala)), // conjunto A
+      measurementsRoute.POST(
+        corpoMedicoes(sala, {
+          tempos: { 50: { 1: "13,9", 2: "14,0", 3: "14,1" }, 100: { 1: "20,0", 2: "20,1", 3: "20,2" } },
+        }),
+      ), // conjunto B
+    ]);
+    const statusA = a.status;
+    const statusB = b.status;
+    // Exatamente um grava; o outro recebe conflito de conteúdo.
+    expect([statusA, statusB].sort()).toEqual([200, 409].sort());
+    const grupo = (await estadoBanco(`SELECT id FROM groups WHERE room_id = $1`, [sala.roomId]))[0];
+    const rows = await medicoesDoGrupo(grupo.id as string);
+    expect(rows).toHaveLength(6);
+    // O conjunto gravado é integralmente o do vencedor (sem mistura).
+    const vencedorA = statusA === 200;
+    const segundos = rows.map((r) => r.segundos);
+    expect(segundos).toEqual(
+      vencedorA
+        ? ["14.100", "14.200", "14.300", "20.000", "20.100", "20.200"]
+        : ["13.900", "14.000", "14.100", "20.000", "20.100", "20.200"],
+    );
   });
 });

@@ -57,7 +57,7 @@ DATABASE_URL="postgresql://…pooled…" npm run migrate
 | --- | --- | --- |
 | `DATABASE_URL` | connection string **pooled** do Neon | obrigatória |
 | `NEXT_PUBLIC_APP_URL` | `https://<dominio-da-demo>` | usar o domínio final; se ficar em branco, os links derivam da requisição |
-| `CLEANUP_SECRET` | string aleatória (ex.: `openssl rand -base64 32`) | habilita a rotina de limpeza; nunca compartilhar |
+| `CRON_SECRET` **ou** `CLEANUP_SECRET` | string aleatória (ex.: `openssl rand -base64 32`) | habilita a rotina de limpeza; nunca compartilhar. **Use `CRON_SECRET`**: a Vercel Cron injeta automaticamente `Authorization: Bearer ${CRON_SECRET}` nas execuções agendadas. A rota também aceita `CLEANUP_SECRET` (uso manual/local) se `CRON_SECRET` não estiver definida. Defina **uma** delas; se definir as duas, `CLEANUP_SECRET` tem precedência e devem ter o mesmo valor. |
 
 - [ ] Deploy e anotar a URL pública: `________________`
 - [ ] Conferir que `NEXT_PUBLIC_APP_URL` corresponde ao domínio final
@@ -98,9 +98,20 @@ DATABASE_URL="postgresql://…pooled…" npm run migrate
 - [ ] `curl -s https://<dominio>/api/cron/cleanup` **sem** segredo → 503 ou
       403; com segredo → `{"ok":true,"removidas":0}` (nunca com segredo real
       em comandos colados em lugares públicos).
+- [ ] Conferir no painel da Vercel que a execução agendada do cron retorna
+      200 (a Vercel envia `Bearer ${CRON_SECRET}` automaticamente; se a
+      execução aparecer como 403, o valor de `CRON_SECRET` não corresponde ao
+      que a rota espera — corrigir a variável, não desabilitar a proteção).
 - [ ] Cron ativo no painel da Vercel (Settings → Cron Jobs) e com execução
       registrada; se o plano não executar o cron, **relatar bloqueio ao Jeff
       e combinar alternativa** antes de declarar pronto (PRD 11).
+- [ ] Rate limiting: o limite do aplicativo é **em memória por instância**
+      (melhor esforço; serverless pode ter várias instâncias). NÃO é proteção
+      distribuída. Mitigação proposta: ativar rate limiting de borda da
+      Vercel (Firewall) para `POST /api/rooms` e `POST /api/session` se o
+      plano permitir; caso não permita, registrar o risco e manter o limite
+      in-memory como mitigação parcial. Não adicionar serviços externos sem
+      aprovação de Jeff.
 - [ ] Logs da Vercel sem tokens, cookies, links ou justificativas.
 - [ ] Sala criada na verificação funcional expira em 14 dias; acesso após
       expiração é negado mesmo sem limpeza (testado em integração; conferir

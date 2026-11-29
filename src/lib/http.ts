@@ -41,6 +41,10 @@ export function originAllowed(req: Request): boolean {
   }
 }
 
+// IP do cliente derivado de x-forwarded-for. Na Vercel esse header é definido
+// pela plataforma (confiável); atrás de proxy próprio pode ser spoofado — o
+// rate limit in-memory é melhor esforço e NÃO é proteção distribuída (PRD 11);
+// o limite real por IP deve vir da borda (ver docs/DEPLOY.md).
 export function getClientIp(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");
   if (forwarded) {

@@ -142,6 +142,7 @@ describe("POST/GET /api/cron/cleanup", () => {
     const ativa = await criarSala(1);
     const semSecret = process.env.CLEANUP_SECRET;
     delete process.env.CLEANUP_SECRET;
+    delete process.env.CRON_SECRET; // nenhuma variável configurada → 503
     const resSem = await cleanupRoute.GET(cleanupReq(`Bearer ${SECRET}`));
     expect(resSem.status).toBe(503);
     process.env.CLEANUP_SECRET = semSecret;
@@ -174,6 +175,24 @@ describe("POST/GET /api/cron/cleanup", () => {
     expect(await estadoBanco(`SELECT 1 FROM credentials WHERE room_id = $1`, [expirada.roomId])).toHaveLength(0);
     expect(await estadoBanco(`SELECT 1 FROM groups WHERE room_id = $1`, [expirada.roomId])).toHaveLength(0);
     expect(await estadoBanco(`SELECT 1 FROM sessions WHERE room_id = $1`, [expirada.roomId])).toHaveLength(0);
+  });
+
+  it("CRON_SECRET (convenção Vercel) é aceito quando CLEANUP_SECRET não está definida", async () => {
+    const ativa = await criarSala(1);
+    delete process.env.CLEANUP_SECRET;
+    process.env.CRON_SECRET = SECRET;
+    try {
+      const res = await cleanupRoute.POST(cleanupReq(`Bearer ${SECRET}`));
+      expect(res.status).toBe(200);
+      expect((await res.json()).removidas).toBe(0);
+      expect(await estadoBanco(`SELECT 1 FROM rooms WHERE id = $1`, [ativa.roomId])).toHaveLength(1);
+      // Segredo incorreto continua bloqueado mesmo com CRON_SECRET definida.
+      const errado = await cleanupRoute.GET(cleanupReq("Bearer outro"));
+      expect(errado.status).toBe(403);
+    } finally {
+      delete process.env.CRON_SECRET;
+      process.env.CLEANUP_SECRET = SECRET;
+    }
   });
 
   it("execução repetida sem expiradas: removidas = 0", async () => {
