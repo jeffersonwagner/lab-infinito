@@ -76,3 +76,61 @@ describe("parseMeasurementsPayload", () => {
     expect(parseMeasurementsPayload(raw).ok).toBe(false);
   });
 });
+
+describe("casas decimais e armazenamento NUMERIC(6,3) (decisão registrada)", () => {
+  it.each(["14,100", "14.100", "119,999", "2,000", "120,000"])(
+    "aceita até 3 casas decimais: %s",
+    (raw) => {
+      expect(parseSegundos(raw).ok).toBe(true);
+    },
+  );
+
+  it.each(["14,1004", "14.1004", "2,00001", "119,99999"])(
+    "rejeita mais de 3 casas decimais com mensagem clara: %s",
+    (raw) => {
+      const parsed = parseSegundos(raw);
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.error).toContain("casas decimais");
+    },
+  );
+
+  it("vírgula e ponto produzem o mesmo valor (comparação idempotente coerente)", () => {
+    const virgula = parseSegundos("14,25");
+    const ponto = parseSegundos("14.25");
+    expect(virgula.ok && ponto.ok && virgula.value === ponto.value).toBe(true);
+  });
+});
+
+describe("payload com exatamente os seis campos esperados", () => {
+  const valid = {
+    50: { 1: "14,1", 2: "14,2", 3: "14,3" },
+    100: { 1: "20,0", 2: "20,1", 3: "20,2" },
+  };
+
+  it("rejeita comprimento inesperado (campo extra na raiz)", () => {
+    const extra = { ...valid, 75: { 1: "10,0", 2: "10,1", 3: "10,2" } };
+    const parsed = parseMeasurementsPayload(extra);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error).toContain("sem campos extras");
+  });
+
+  it("rejeita campo arbitrário na raiz", () => {
+    const extra = { ...valid, observacao: "nota" };
+    expect(parseMeasurementsPayload(extra).ok).toBe(false);
+  });
+
+  it("rejeita repetição inesperada (campo extra no bloco)", () => {
+    const extra = {
+      ...valid,
+      50: { ...valid[50], 4: "15,0" },
+    };
+    const parsed = parseMeasurementsPayload(extra);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.error).toContain("50 cm");
+  });
+
+  it("rejeita bloco vazio ou com chave fora de 1–3", () => {
+    expect(parseMeasurementsPayload({ ...valid, 50: {} }).ok).toBe(false);
+    expect(parseMeasurementsPayload({ ...valid, 50: { 0: "14,1", 2: "14,2", 3: "14,3" } }).ok).toBe(false);
+  });
+});

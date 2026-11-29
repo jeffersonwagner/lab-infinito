@@ -33,7 +33,9 @@ Variáveis de ambiente:
 
 | Nome | Formato | Uso |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgresql://usuario:senha@host:porta/banco` | Conexão com o Postgres. Sem valor padrão; valores reais nunca ficam no repositório. |
+| `DATABASE_URL` | `postgresql://usuario:senha@host:porta/banco` | Conexão com o Postgres. Sem valor padrão; valores reais nunca ficam no repositório. Em produção (Neon), usar a connection string “pooled”. |
+| `NEXT_PUBLIC_APP_URL` | `https://dominio` (opcional) | URL base pública usada na montagem dos links de sala; se ausente, deriva da requisição. |
+| `CLEANUP_SECRET` **ou** `CRON_SECRET` | string aleatória (obrigatória em produção) | Protege `GET/POST /api/cron/cleanup` (`Authorization: Bearer …`). A Vercel Cron envia automaticamente `Authorization: Bearer ${CRON_SECRET}`; defina **uma** das duas (recomendado: `CRON_SECRET` na Vercel; `CLEANUP_SECRET` funciona igual, para uso manual/local). Sem nenhuma → 503; valor errado → 403; a limpeza nunca executa aberta. |
 
 ## Comandos
 
@@ -47,13 +49,22 @@ npm run test:integration  # schema/persistência (Postgres embarcado, descartáv
 npm run migrate           # aplica migrações pendentes em DATABASE_URL
 ```
 
+## Deploy
+
+O guia completo de publicação (Neon + Vercel, variáveis, verificação
+funcional e de segurança, roteiro para a demo) está em
+[`docs/DEPLOY.md`](docs/DEPLOY.md). Execute somente com autorização de Jeff.
+
 ## Modelo de dados
 
 `db/migrations/0001_init.sql` cria: `rooms` (fase enumerada `HIPOTESES → MEDICOES →
 REVELADO`, expiração em 14 dias), `groups` (1–4 por sala, status
 `PENDENTE/PARTICIPANTE/AUSENTE`), `hypotheses` (uma por grupo, opção enumerada,
 justificativa ≤ 200 caracteres), `measurements` (comprimento 50/100, repetição 1–3,
-segundos entre 2 e 120, único por grupo/comprimento/repetição), `submissions` (uma
+segundos entre 2 e 120 com **no máximo 3 casas decimais** — mesma precisão do
+`NUMERIC(6,3)`; entradas com mais casas são rejeitadas em vez de arredondadas,
+para preservar a comparação idempotente; único por grupo/comprimento/repetição),
+`submissions` (uma
 por grupo), `credentials` e `sessions` (apenas hash de token; papel coerente com a
 presença/ausência de `group_id`; `group_id` pertence à mesma `room_id`, garantido por
 chave estrangeira composta).
@@ -66,13 +77,45 @@ e são testados isoladamente em `tests/unit/`.
 
 - [x] **Etapa 1 — Preparação:** projeto mínimo, migrações do modelo completo,
       camada de domínio, testes unitários e integração provando persistência.
-- [ ] **Etapa 2 — Acesso e domínio:** criação de sala, links, troca por sessão,
-      projeção autorizada (próxima entrega).
-- [ ] **Etapas 3–6:** previsão e controle, medições e revelação, experiência,
-      entrega da demo.
+- [x] **Etapa 2 — Acesso e domínio:** criação de sala com links de uso único na
+      exibição (`POST /api/rooms`), troca de token do fragmento `#` por sessão
+      com cookie `HttpOnly`/`Secure`/`SameSite=Lax` (`POST /api/session`,
+      `GET /api/room` com matriz de acesso do PRD 4.2), tokens com 256 bits de
+      entropia armazenados somente como hash (SHA-256), expiração ligada à sala
+      (14 dias) e testes de isolamento entre papéis/salas.
+- [x] **Etapa 3 — Previsão e controle:** confirmação de hipótese única e
+      imutável (`POST /api/hypothesis`, transação com `SELECT ... FOR UPDATE`
+      na sala, retry igual idempotente mesmo após mudança de fase, conteúdo
+      diferente → 409) e avanço de fase somente do professor
+      (`POST /api/room/advance`, recálculo de ausentes/pendentes sob bloqueio,
+      confirmação da lista exata com divergência → 409, `AUSENTE` definido
+      apenas na saída de `HIPOTESES`, sem pular/voltar fases).
+- [x] **Etapa 4 — Medições e revelação:** envio atômico de seis tempos
+      (`POST /api/measurements/submit`, medições + submissão na mesma
+      transação com `SELECT ... FOR UPDATE`, retry igual idempotente mesmo
+      após a revelação, conjunto diferente → 409, grupo ausente não envia),
+      cálculo no servidor (média, período, amplitude, razão com precisão
+      integral — arredondamento a 2 casas só na apresentação) e revelação
+      comparada: participante pendente aparece como SEM_MEDICAO (sem zero
+      fictício); antes da revelação nenhum dado alheio sai da API.
+- [x] **Etapa 5 — Experiência e estabilidade:** polling a cada 5 s enquanto a
+      aba está visível e ao voltar à aba (pausado quando oculta), sem apagar
+      entradas ainda não enviadas; proteção contra troca de sessão entre abas
+      (401/409 param o polling e a tela pede reabrir o link correto);
+      limpeza autenticada de salas expiradas (`/api/cron/cleanup` com
+      `CLEANUP_SECRET`, agendada no `vercel.json` — diária às 03:00 UTC,
+      ajustável conforme o plano da Vercel); testes negativos de sala
+      expirada em escrita.
+- [ ] **Etapa 6:** entrega da demo (somente com autorização de Jeff).
 
-A interface atual é apenas um landing placeholder; o fluxo do produto ainda não
-está implementado.
+Etapas 3–5 implementam: formulário de previsão no painel do grupo (opções do
+PRD, justificativa de até 200 caracteres, avisos de imutabilidade e de não
+inserir dados pessoais), formulário de seis tempos (vírgula ou ponto), controle
+de fases no painel do professor com confirmação de ausentes/pendentes,
+tabela comparativa de resultados após a revelação e atualização automática.
+O rate limit atual é em memória por instância (melhor esforço, não
+distribuído — PRD 11); o limite real por IP será configurado na
+infraestrutura (Neon/Vercel).
 
 ## Avisos
 
