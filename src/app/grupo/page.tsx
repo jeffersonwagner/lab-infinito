@@ -258,9 +258,14 @@ export default function Grupo() {
                 }
               }}
             >
+              <p className="fase-aviso">
+                <strong>Fase de medições:</strong> preencha os seis tempos abaixo
+                (três para 50 cm e três para 100 cm) e confirme. Este campo só
+                aparece nesta fase.
+              </p>
               <p>{MATERIAIS}</p>
               <fieldset>
-                <legend>Tempos de 10 oscilações (segundos; pode usar vírgula ou ponto)</legend>
+                <legend>Tempos de 10 oscilações (segundos; pode usar vírgula ou ponto, no máximo 3 casas decimais)</legend>
                 {([50, 100] as const).map((comprimento) => (
                   <div key={comprimento}>
                     <strong>Pêndulo de {comprimento} cm</strong>

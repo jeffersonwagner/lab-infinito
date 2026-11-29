@@ -24,6 +24,9 @@ export default function Professor() {
   const [avancando, setAvancando] = useState(false);
   const [erroAvanco, setErroAvanco] = useState<string | null>(null);
   const [pendentes, setPendentes] = useState<number[] | null>(null);
+  // Fase à qual se refere a confirmação pendente (do corpo 409, não de um
+  // refetch, que poderia limpar a mensagem de erro do avanço).
+  const [fasePendentes, setFasePendentes] = useState<string | null>(null);
   const [sessaoInvalida, setSessaoInvalida] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -121,7 +124,9 @@ export default function Professor() {
               {pendentes !== null && (
                 <p role="alert" className="aviso">
                   {pendentes.length > 0
-                    ? `Grupos ausentes/pendentes: ${pendentes.join(", ")}. Sem hipótese, o grupo fica ausente e fora das medições da rodada.`
+                    ? (fasePendentes ?? data.room.phase) === "HIPOTESES"
+                      ? `Grupos sem previsão (ficarão AUSENTE e fora das medições da rodada): ${pendentes.join(", ")}.`
+                      : `Participantes sem medição (aparecerão como “sem medição” nos resultados): ${pendentes.join(", ")}.`
                     : "Nenhum grupo ausente/pendente no recálculo atual."}
                 </p>
               )}
@@ -155,14 +160,17 @@ export default function Professor() {
                     const body = await res.json().catch(() => ({}));
                     if (res.ok) {
                       setPendentes(null);
+                      setFasePendentes(null);
                       await carregar();
                     } else if (res.status === 409 && body.requiresConfirmation) {
                       // Lista recalculada pelo servidor: atualiza e pede nova
-                      // confirmação explícita.
+                      // confirmação explícita, com a fase do corpo 409.
                       setPendentes(body.pendentes ?? []);
+                      setFasePendentes(typeof body.phase === "string" ? body.phase : null);
                       setErroAvanco(body.error ?? "Confirme a lista para avançar.");
                     } else {
                       setPendentes(null);
+                      setFasePendentes(null);
                       setErroAvanco(body.error ?? "Não foi possível avançar a fase.");
                       await carregar();
                     }
@@ -179,7 +187,9 @@ export default function Professor() {
                     ? data.room.phase === "HIPOTESES"
                       ? "Avançar para medições"
                       : "Revelar resultados"
-                    : `Confirmar avanço${pendentes.length > 0 ? ` (ausentes/pendentes: ${pendentes.join(", ")})` : ""}`}
+                    : (fasePendentes ?? data.room.phase) === "HIPOTESES"
+                      ? `Confirmar avanço para medições (sem previsão: ${pendentes.join(", ")})`
+                      : `Confirmar revelação (sem medição: ${pendentes.join(", ")})`}
               </button>
             </section>
           )}
