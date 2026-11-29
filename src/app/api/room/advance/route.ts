@@ -97,10 +97,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       );
     case "CONFIRMATION_REQUIRED":
     case "CONFIRMATION_DIVERGED": {
+      // Mensagem específica por fase: saindo de HIPOTESES os pendentes são
+      // grupos sem previsão (ficarão AUSENTE); saindo de MEDICOES são
+      // participantes sem medição (aparecerão como SEM_MEDICAO).
+      const pendencia =
+        result.phase === "HIPOTESES"
+          ? "grupos sem previsão (ficarão AUSENTE e fora das medições)"
+          : "participantes sem medições (aparecerão como “sem medição”)";
+      const acao = result.phase === "HIPOTESES" ? "avançar para medições" : "revelar os resultados";
       const message =
         result.kind === "CONFIRMATION_REQUIRED"
-          ? "Existem grupos ausentes/pendentes. Confirme a lista exata para avançar."
-          : "A lista de ausentes/pendentes mudou. Confirme a lista atualizada.";
+          ? `Há ${pendencia}: ${result.pending.join(", ")}. Confirme a lista exata para ${acao}.`
+          : `A lista mudou (agora: ${result.pending.join(", ")}). Confirme a lista atualizada para ${acao}.`;
       return jsonNoStore(
         {
           error: message,
