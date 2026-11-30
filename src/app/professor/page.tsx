@@ -8,6 +8,7 @@ import {
   loadIdentity,
 } from "@/lib/identity";
 import ResultadosRevelados, { type GrupoResultado } from "@/components/ResultadosRevelados";
+import PhaseStepper from "@/components/PhaseStepper";
 import { usePolling } from "@/lib/usePolling";
 
 type Projection = {
@@ -15,6 +16,13 @@ type Projection = {
   room: { phase: string; expiresAt: string };
   groups: GrupoResultado[];
 };
+
+function badgeStatus(status: string): string {
+  if (status === "PARTICIPANTE") return "badge badge--participante";
+  if (status === "PENDENTE") return "badge badge--pendente";
+  if (status === "AUSENTE") return "badge badge--ausente";
+  return "badge";
+}
 
 export default function Professor() {
   const [data, setData] = useState<Projection | null>(null);
@@ -75,6 +83,7 @@ export default function Professor() {
         Papel: {papel}
         {data ? ` · Fase: ${PHASE_LABELS[data.room.phase] ?? data.room.phase}` : ""}
       </p>
+      {data && <PhaseStepper fase={data.room.phase} />}
       {loading && <p>Carregando…</p>}
       {error && (
         <p role="alert" className="erro">
@@ -91,35 +100,43 @@ export default function Professor() {
       )}
       {data && (
         <>
-          <table>
-            <caption>Grupos da sala</caption>
-            <thead>
-              <tr>
-                <th scope="col">Grupo</th>
-                <th scope="col">Situação</th>
-                <th scope="col">Previsão</th>
-                <th scope="col">Justificativa</th>
-                <th scope="col">Medições</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.groups.map((g) => (
-                <tr key={g.numero}>
-                  <td>{g.numero}</td>
-                  <td>{STATUS_LABELS[g.status] ?? g.status}</td>
-                  <td>
-                    {g.hypothesis
-                      ? (HYPOTHESIS_LABELS[g.hypothesis.opcao] ?? g.hypothesis.opcao)
-                      : "—"}
-                  </td>
-                  <td>{g.hypothesis?.justificativa ?? "—"}</td>
-                  <td>{g.measurementsConfirmed ? "Confirmadas" : "Não enviadas"}</td>
+          <div className="table-wrap">
+            <table>
+              <caption>Grupos da sala</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Grupo</th>
+                  <th scope="col">Situação</th>
+                  <th scope="col">Previsão</th>
+                  <th scope="col">Justificativa</th>
+                  <th scope="col">Medições</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.groups.map((g) => (
+                  <tr key={g.numero}>
+                    <td>
+                      <strong>Grupo {g.numero}</strong>
+                    </td>
+                    <td>
+                      <span className={badgeStatus(g.status)}>
+                        {STATUS_LABELS[g.status] ?? g.status}
+                      </span>
+                    </td>
+                    <td>
+                      {g.hypothesis
+                        ? (HYPOTHESIS_LABELS[g.hypothesis.opcao] ?? g.hypothesis.opcao)
+                        : "—"}
+                    </td>
+                    <td>{g.hypothesis?.justificativa ?? "—"}</td>
+                    <td>{g.measurementsConfirmed ? "Confirmadas" : "Não enviadas"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {data.room.phase !== "REVELADO" && (
-            <section aria-label="Controle de fases">
+            <section className="cartao" aria-label="Controle de fases">
               <h2>Controle de fases</h2>
               {pendentes !== null && (
                 <p role="alert" className="aviso">
@@ -137,6 +154,7 @@ export default function Professor() {
               )}
               <button
                 type="button"
+                className="btn-primario"
                 disabled={avancando}
                 onClick={async () => {
                   const identity = loadIdentity();
@@ -196,9 +214,11 @@ export default function Professor() {
           {data.room.phase === "REVELADO" && (
             <ResultadosRevelados grupos={data.groups} mostrarDiscussao={false} />
           )}
-          <button type="button" onClick={carregar}>
-            Atualizar
-          </button>
+          <div className="acoes-pagina">
+            <button type="button" onClick={carregar}>
+              Atualizar
+            </button>
+          </div>
         </>
       )}
     </main>

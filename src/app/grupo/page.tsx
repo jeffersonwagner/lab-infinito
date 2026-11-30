@@ -8,6 +8,7 @@ import {
   loadIdentity,
 } from "@/lib/identity";
 import ResultadosRevelados, { type GrupoResultado } from "@/components/ResultadosRevelados";
+import PhaseStepper from "@/components/PhaseStepper";
 import { usePolling } from "@/lib/usePolling";
 
 type Projection = {
@@ -26,6 +27,13 @@ type Projection = {
 };
 
 const MATERIAIS = "Materiais: barbante, massa pequena, régua e cronômetro. Meça o comprimento até o centro da massa, use o mesmo objeto e ângulo pequeno, solte sem impulso e conte 10 oscilações.";
+
+function badgeStatus(status: string): string {
+  if (status === "PARTICIPANTE") return "badge badge--participante";
+  if (status === "PENDENTE") return "badge badge--pendente";
+  if (status === "AUSENTE") return "badge badge--ausente";
+  return "badge";
+}
 
 export default function Grupo() {
   const [data, setData] = useState<Projection | null>(null);
@@ -87,10 +95,13 @@ export default function Grupo() {
     <main>
       <h1>Sala do grupo</h1>
       {data && (
-        <p aria-live="polite" className="identidade">
-          Papel: Grupo {data.group.numero} · Fase:{" "}
-          {PHASE_LABELS[data.room.phase] ?? data.room.phase}
-        </p>
+        <>
+          <p aria-live="polite" className="identidade">
+            Papel: Grupo {data.group.numero} · Fase:{" "}
+            {PHASE_LABELS[data.room.phase] ?? data.room.phase}
+          </p>
+          <PhaseStepper fase={data.room.phase} />
+        </>
       )}
       {loading && <p>Carregando…</p>}
       {error && (
@@ -110,7 +121,9 @@ export default function Grupo() {
         <>
           <p>
             Situação do grupo:{" "}
-            <strong>{STATUS_LABELS[data.group.status] ?? data.group.status}</strong>
+            <span className={badgeStatus(data.group.status)}>
+              {STATUS_LABELS[data.group.status] ?? data.group.status}
+            </span>
           </p>
           <p>
             Sua previsão:{" "}
@@ -126,6 +139,7 @@ export default function Grupo() {
           </p>
           {data.room.phase === "HIPOTESES" && !data.group.hypothesis && (
             <form
+              className="cartao"
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (!opcao || enviando) return;
@@ -168,11 +182,13 @@ export default function Grupo() {
                 }
               }}
             >
-              <fieldset>
-                <legend>Sua previsão para a pergunta da sala</legend>
-                <p>“Se dobrarmos o comprimento do pêndulo, o período também dobra?”</p>
+              <h2>Sua previsão</h2>
+              <p className="pergunta">
+                “Se dobrarmos o comprimento do pêndulo, o período também dobra?”
+              </p>
+              <div className="cartoes-opcao" role="radiogroup" aria-label="Opções de previsão">
                 {Object.entries(HYPOTHESIS_LABELS).map(([valor, label]) => (
-                  <label key={valor} style={{ display: "block" }}>
+                  <label key={valor} className="cartao-opcao">
                     <input
                       type="radio"
                       name="opcao"
@@ -180,11 +196,14 @@ export default function Grupo() {
                       checked={opcao === valor}
                       onChange={() => setOpcao(valor)}
                       disabled={enviando}
-                    />{" "}
-                    {label}
+                    />
+                    <span className="rotulo-opcao">
+                      <span className="ponto-opcao" aria-hidden="true" />
+                      {label}
+                    </span>
                   </label>
                 ))}
-              </fieldset>
+              </div>
               <label htmlFor="justificativa">
                 Justificativa (opcional, até 200 caracteres)
               </label>
@@ -195,6 +214,9 @@ export default function Grupo() {
                 onChange={(event) => setJustificativa(event.target.value)}
                 disabled={enviando}
               />
+              <p className="contador" aria-live="polite">
+                {justificativa.length}/200
+              </p>
               <p>
                 <strong>Atenção:</strong> após confirmar, a previsão não pode mais
                 ser alterada. Não insira dados pessoais (nomes, fotos, contatos).
@@ -204,7 +226,7 @@ export default function Grupo() {
                   {erroEnvio}
                 </p>
               )}
-              <button type="submit" disabled={!opcao || enviando}>
+              <button type="submit" className="btn-primario btn-largo" disabled={!opcao || enviando}>
                 {enviando ? "Enviando…" : "Confirmar previsão"}
               </button>
             </form>
@@ -218,6 +240,7 @@ export default function Grupo() {
           )}
           {data.room.phase === "MEDICOES" && data.group.status === "PARTICIPANTE" && !data.group.measurementsConfirmed && (
             <form
+              className="cartao"
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (enviandoMedicoes) return;
@@ -244,10 +267,10 @@ export default function Grupo() {
                   });
                   const body = await res.json().catch(() => ({}));
                   if (res.ok) {
-                    setMedicoes({ 50: ["", "", ""], 100: ["", "", ""] });
                     await carregar();
                   } else {
-                    setErroMedicoes(body.error ?? "Não foi possível confirmar as medições.");
+                    setErroMedicoes(body.error ?? "Não foi possível enviar as medições.");
+                    // Falha de validação/estado: preserva as entradas digitadas.
                     await carregar();
                   }
                 } catch {
@@ -258,35 +281,38 @@ export default function Grupo() {
                 }
               }}
             >
+              <h2>Suas medições</h2>
               <p className="fase-aviso">
                 <strong>Fase de medições:</strong> preencha os seis tempos abaixo
                 (três para 50 cm e três para 100 cm) e confirme. Este campo só
                 aparece nesta fase.
               </p>
-              <p>{MATERIAIS}</p>
+              <p className="materiais">{MATERIAIS}</p>
               <fieldset>
                 <legend>Tempos de 10 oscilações (segundos; pode usar vírgula ou ponto, no máximo 3 casas decimais)</legend>
                 {([50, 100] as const).map((comprimento) => (
-                  <div key={comprimento}>
+                  <div key={comprimento} className="bloco-comprimento">
                     <strong>Pêndulo de {comprimento} cm</strong>
-                    {[0, 1, 2].map((i) => (
-                      <label key={i} style={{ display: "block" }}>
-                        Medição {i + 1}:{" "}
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={medicoes[comprimento][i]}
-                          onChange={(event) =>
-                            setMedicoes((atual) => {
-                              const novo = { ...atual, [comprimento]: [...atual[comprimento]] };
-                              novo[comprimento][i] = event.target.value;
-                              return novo;
-                            })
-                          }
-                          disabled={enviandoMedicoes}
-                        />
-                      </label>
-                    ))}
+                    <div className="entradas-tempo">
+                      {[0, 1, 2].map((i) => (
+                        <label key={i} className="entrada-medicao">
+                          <span>Medição {i + 1}</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={medicoes[comprimento][i]}
+                            onChange={(event) =>
+                              setMedicoes((atual) => {
+                                const novo = { ...atual, [comprimento]: [...atual[comprimento]] };
+                                novo[comprimento][i] = event.target.value;
+                                return novo;
+                              })
+                            }
+                            disabled={enviandoMedicoes}
+                          />
+                        </label>
+                      ))}
+                    </div>
                   </div>
                 ))}
               </fieldset>
@@ -300,21 +326,21 @@ export default function Grupo() {
                   {erroMedicoes}
                 </p>
               )}
-              <button type="submit" disabled={enviandoMedicoes}>
+              <button type="submit" className="btn-primario btn-largo" disabled={enviandoMedicoes}>
                 {enviandoMedicoes ? "Enviando…" : "Confirmar medições"}
               </button>
             </form>
           )}
           {data.room.phase === "MEDICOES" && data.group.measurementsConfirmed && (
-            <p>
-              Medições confirmadas (imutáveis nesta rodada). Aguarde o
-              professor revelar os resultados.
+            <p className="cartao">
+              <strong>Medições confirmadas</strong> (imutáveis nesta rodada).
+              Aguarde o professor revelar os resultados.
             </p>
           )}
           {data.revealed && (
             <>
               {data.group.stats ? (
-                <p>
+                <p className="razao-destaque">
                   Sua razão (período 100 ÷ 50):{" "}
                   <strong>
                     {data.group.stats.razao
@@ -334,9 +360,11 @@ export default function Grupo() {
               )}
             </>
           )}
-          <button type="button" onClick={carregar}>
-            Atualizar
-          </button>
+          <div className="acoes-pagina">
+            <button type="button" onClick={carregar}>
+              Atualizar
+            </button>
+          </div>
           <p className="aviso">
             Não insira dados pessoais (nomes, fotos, contatos) nas respostas.
           </p>

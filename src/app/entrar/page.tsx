@@ -50,15 +50,18 @@ export default function Entrar() {
   }, [router]);
 
   return (
-    <main>
-      <h1>Entrar na sala</h1>
-      <p aria-live="polite">{message}</p>
-      {state === "erro" && (
-        <p>
-          Se o problema persistir, peça ao professor para verificar o link ou
-          criar uma nova sala.
-        </p>
-      )}
+    <main className="centro">
+      <div className="cartao cartao-entrar">
+        <h1>Entrar na sala</h1>
+        {state !== "erro" && <div className="spinner" aria-hidden="true" />}
+        <p aria-live="polite">{message}</p>
+        {state === "erro" && (
+          <p>
+            Se o problema persistir, peça ao professor para verificar o link ou
+            criar uma nova sala.
+          </p>
+        )}
+      </div>
     </main>
   );
 }
